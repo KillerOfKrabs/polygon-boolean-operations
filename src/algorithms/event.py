@@ -1,13 +1,17 @@
 from __future__ import annotations
-from dataclasses import dataclass
+
 import enum
+from dataclasses import dataclass
 
 from geometry.point import Point
-import geometry.predicates as predicates
+from geometry.segment import Segment
+import geometry.predicates as pred
+
 
 class PolygonType(enum.Enum):
     SUBJECT = enum.auto()
     CLIP = enum.auto()
+
 
 class EdgeType(enum.Enum):
     NORMAL = enum.auto()
@@ -15,14 +19,18 @@ class EdgeType(enum.Enum):
     SAME_TRANSITION = enum.auto()
     DIFFERENT_TRANSITION = enum.auto()
 
+
 class BooleanOperations(enum.Enum):
     UNION = enum.auto()
     INTERSECTION = enum.auto()
     DIFFERENCE = enum.auto()
     XOR = enum.auto()
 
+
 @dataclass(eq=False)
 class SweepEvent:
+    """Koniec krawędzi. Para zdarzeń spięta polem other opisuje jedną krawędź."""
+
     p: Point
     is_left: bool
     polygon_type: PolygonType
@@ -35,31 +43,41 @@ class SweepEvent:
     def __lt__(self, other: SweepEvent) -> bool:
         if self.p != other.p:
             return self.p < other.p
+        # w tym samym punkcie najpierw koniec krawedzi, pozniej jej poczatek
         if self.is_left != other.is_left:
             return not self.is_left
         if self.is_left:
-            direction = predicates.compare_direction(self.p, self.other.p, other.other.p)
-            if direction != 0:
-                return direction < 0
-        if self.polygon_type != other.polygon_type:
-            return self.polygon_type == PolygonType.SUBJECT
-        return False
+            kierunek = pred.porownaj_kierunki(self.p, self.other.p, other.other.p)
+            if kierunek != 0:
+                return kierunek < 0
+        return self.polygon_type == PolygonType.SUBJECT
 
     def __repr__(self):
-        return f"Left point : {self.p}, Right point : {self.other.p}, Polygon : {self.polygon_type}"
-    
-def make_event_pair(left_point, right_point, polygon_type) -> tuple[SweepEvent, SweepEvent]:
-    e_left = SweepEvent(left_point, True, polygon_type, None, False, False, edge_type=EdgeType.NORMAL)
-    e_right = SweepEvent(right_point, False, polygon_type, None, False, False, edge_type=EdgeType.NORMAL)
-    e_left.other = e_right
-    e_right.other = e_left
-    return e_left, e_right
+        lewy, prawy = (self.p, self.other.p) if self.is_left else (self.other.p, self.p)
+        litera = 'S' if self.polygon_type is PolygonType.SUBJECT else 'C'
+        return f"{litera}[{lewy}->{prawy}]"
 
-def split_at(e_left: SweepEvent, p: Point) -> tuple[SweepEvent, SweepEvent]:
-    e_right = e_left.other
-    new_right = SweepEvent(p, False, e_left.polygon_type, e_left, edge_type=e_left.edge_type)
-    new_left = SweepEvent(p, True, e_left.polygon_type, e_right, edge_type=e_right.edge_type)
-    e_left.other = new_right
-    e_right.other = new_left
-    new_right.in_result = e_left.in_result
-    return new_right, new_left
+
+def odcinek(z: SweepEvent) -> Segment:
+    """Odcinek wyprowadzony ze zdarzenia."""
+    return Segment(z.p, z.other.p)
+
+
+def para_zdarzen(lewy: Point, prawy: Point, figura: PolygonType):
+    """Dwa zdarzenia jednej krawędzi, wzajemnie przez other."""
+    a = SweepEvent(lewy, True, figura)
+    b = SweepEvent(prawy, False, figura)
+    a.other = b
+    b.other = a
+    return a, b
+
+
+def podziel(z_lewe: SweepEvent, p: Point):
+    """Dzieli krawędź w punkcie p, przepinając other. Zwraca dwa nowe zdarzenia."""
+    z_prawe = z_lewe.other
+    nowe_prawe = SweepEvent(p, False, z_lewe.polygon_type, z_lewe, edge_type=z_lewe.edge_type)
+    nowe_lewe = SweepEvent(p, True, z_lewe.polygon_type, z_prawe, edge_type=z_prawe.edge_type)
+    z_lewe.other = nowe_prawe
+    z_prawe.other = nowe_lewe
+    nowe_prawe.in_result = z_lewe.in_result
+    return nowe_prawe, nowe_lewe

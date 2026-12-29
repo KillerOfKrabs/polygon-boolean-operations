@@ -1,129 +1,186 @@
-from geometry.point import Point
-from geometry.segment import Segment
-import geometry.predicates as predicates
-import algorithms.event as event
+"""Faza SUBDIVIDE (zamiatanie) i wywołanie całego algorytmu."""
 
 import heapq
 
-def segment_of(e) -> Segment:
-    return Segment(e.p, e.other.p)
+from geometry.point import Point
+import geometry.predicates as pred
+import algorithms.event as ev
+from algorithms.event import odcinek
+from algorithms.connect import skladanie
+from algorithms.trace import Krok, RodzajKroku
 
-def _check(aktu_status: list[event.SweepEvent], x: float, i: int, j: int):
-    e1, e2 = aktu_status[i], aktu_status[j]
-    intersection = predicates.segments_intersect(segment_of(e1), segment_of(e2))
-    if intersection is not None and intersection.x >= x:
-        return (intersection, e1, e2)
+
+class CollinearOverlapError(ValueError):
+    """Krawędzie obu figur leżą na jednej prostej i się pokrywają."""
+
+
+def litera(z) -> str:
+    """S dla subjecta, C dla clipa."""
+    return 'S' if z.polygon_type is ev.PolygonType.SUBJECT else 'C'
+
+
+def przeciecie_pary(status, x, i, j):
+    """Przecięcie krawędzi na pozycjach i oraz j, jeśli leży na prawo od miotły."""
+    z1, z2 = status[i], status[j]
+    o1, o2 = odcinek(z1), odcinek(z2)
+    if pred.nakladaja_sie(o1, o2):
+        raise CollinearOverlapError(
+            f"krawędzie {o1} i {o2} leżą na jednej prostej i się pokrywają")
+    p = pred.punkt_przeciecia(o1, o2)
+    if p is not None and p.x >= x:
+        return p, z1, z2
     return None
 
-def check_adding(aktu_status: list[event.SweepEvent], x: float, i: int) -> list[tuple]:
-    found = []
-    if i>0 and aktu_status[i].polygon_type != aktu_status[i-1].polygon_type:
-        found.append(_check(aktu_status, x, i, i-1))
-    if i<len(aktu_status)-1 and aktu_status[i].polygon_type != aktu_status[i+1].polygon_type:
-        found.append(_check(aktu_status, x, i, i+1))
-    return [f for f in found if f is not None]
 
-def check_removing(aktu_status: list[event.SweepEvent], x: float, i: int) -> list[tuple]:
-    if i>0 and i<len(aktu_status) and aktu_status[i].polygon_type != aktu_status[i-1].polygon_type:
-        found = _check(aktu_status, x, i, i-1)
-        return [found] if found is not None else []
+def sprawdz_po_wstawieniu(status, x, i) -> list:
+    """Pary sąsiadów powstałe po wstawieniu na pozycję i."""
+    znalezione = []
+    if i > 0 and status[i].polygon_type != status[i-1].polygon_type:
+        para = przeciecie_pary(status, x, i, i-1)
+        if para:
+            znalezione.append(para)
+    if i < len(status) - 1 and status[i].polygon_type != status[i+1].polygon_type:
+        para = przeciecie_pary(status, x, i, i+1)
+        if para:
+            znalezione.append(para)
+    return znalezione
+
+
+def sprawdz_po_usunieciu(status, x, i) -> list:
+    """Para, która stała się sąsiednia po usunięciu pozycji i."""
+    if i > 0 and i < len(status) and status[i].polygon_type != status[i-1].polygon_type:
+        para = przeciecie_pary(status, x, i, i-1)
+        if para:
+            return [para]
     return []
 
-def set_inside_flag(
-    le: event.SweepEvent,
-    ple: event.SweepEvent | None,
-) -> None:
-    if ple is None:
-        le.inside = le.in_out = False
-    elif le.polygon_type == ple.polygon_type:
-        le.inside = ple.inside
-        le.in_out = not ple.in_out
+
+def ustaw_flagi(z, sasied):
+    """in_out i inside z najbliższego zdarzenia poniżej w statusie."""
+    if sasied is None:
+        z.inside = False
+        z.in_out = False
+    elif z.polygon_type == sasied.polygon_type:
+        z.inside = sasied.inside
+        z.in_out = not sasied.in_out
     else:
-        le.inside = not ple.in_out
-        le.in_out = ple.inside
-
-def set_in_result(
-    le: event.SweepEvent,
-    operation: event.BooleanOperations,
-    ) -> None:
-    match operation:
-        case event.BooleanOperations.UNION:
-            le.in_result = not le.inside
-        case event.BooleanOperations.INTERSECTION:
-            le.in_result = le.inside
-        case event.BooleanOperations.DIFFERENCE:
-            le.in_result = (
-                not le.inside
-                if le.polygon_type == event.PolygonType.SUBJECT
-                else le.inside
-            )
-        case event.BooleanOperations.XOR:
-            le.in_result = True
-
-    if le.other is None:
-        raise ValueError("Zdarzenie nie ma sparowanego końca")
-    le.other.in_result = le.in_result
-
-def build_events(points: list[Point], polygon_type: event.PolygonType) -> list[event.SweepEvent]:
-    events = []
-    for i in range(len(points)):
-        a, b = points[i-1], points[i]
-        left_point, right_point = (a, b) if a < b else (b, a)
-        e_left, e_right = event.make_event_pair(left_point, right_point, polygon_type)
-        events.append(e_left)
-        events.append(e_right)
-    return events
+        z.inside = not sasied.in_out
+        z.in_out = sasied.inside
 
 
-def subdivide(
-    subject_points: list[Point],
-    clip_points: list[Point],
-    operation: event.BooleanOperations,
-) -> list[event.SweepEvent]:
-    event_queue = (
-        build_events(subject_points, event.PolygonType.SUBJECT)
-        + build_events(clip_points, event.PolygonType.CLIP)
-    )
-    heapq.heapify(event_queue)
-    aktu_status: list[event.SweepEvent] = []
-    pieces: list[event.SweepEvent] = []
-
-    while event_queue:
-        e = heapq.heappop(event_queue)
-        at_x = e.p.x
-        if e.is_left:
-            i = 0
-            e_segment = segment_of(e)
-            while i < len(aktu_status) and predicates.compare_in_status(
-                segment_of(aktu_status[i]), e_segment, at_x) < 0:
-                i += 1
-            aktu_status.insert(i, e)
-            ple = aktu_status[i - 1] if i > 0 else None
-            set_inside_flag(e, ple)
-            set_in_result(e, operation)
-            found = check_adding(aktu_status, at_x, i)
-            pieces.append(e)
+def ustaw_w_wyniku(z, operacja):
+    """Flaga in_result z inside i typu figury."""
+    if operacja is ev.BooleanOperations.UNION:
+        z.in_result = not z.inside
+    elif operacja is ev.BooleanOperations.INTERSECTION:
+        z.in_result = z.inside
+    elif operacja is ev.BooleanOperations.DIFFERENCE:
+        if z.polygon_type is ev.PolygonType.SUBJECT:
+            z.in_result = not z.inside
         else:
-            i = aktu_status.index(e.other)
-            aktu_status.remove(e.other)
-            found = check_removing(aktu_status, at_x, i)
+            z.in_result = z.inside
+    else:
+        z.in_result = True
+    z.other.in_result = z.in_result
 
-        for p, e1, e2 in found:
-            for ev in (e1, e2):
-                if p == ev.p or p == ev.other.p:
+
+def zdarzenia_z_figury(punkty, figura) -> list:
+    """Para zdarzeń dla każdej krawędzi listy punktów."""
+    zdarzenia = []
+    for i in range(len(punkty)):
+        a, b = punkty[i-1], punkty[i]
+        lewy, prawy = (a, b) if a < b else (b, a)
+        zdarzenia += list(ev.para_zdarzen(lewy, prawy, figura))
+    return zdarzenia
+
+
+def zamiatanie(punkty_a, punkty_b, operacja, kroki=None) -> list:
+    """Faza SUBDIVIDE. Zwraca lewe zdarzenia, czyli kawałki z ustawionymi flagami."""
+    kolejka = zdarzenia_z_figury(punkty_a, ev.PolygonType.SUBJECT) \
+        + zdarzenia_z_figury(punkty_b, ev.PolygonType.CLIP)
+    heapq.heapify(kolejka)
+    status = []
+    kawalki = []
+
+    def dodaj_krok(rodzaj, opis, **reszta):
+        if kroki is not None:
+            kroki.append(Krok(index=len(kroki), rodzaj=rodzaj, opis=opis, **reszta))
+
+    def migawka_statusu():
+        return tuple((z.p, z.other.p, litera(z)) for z in status)
+
+    def migawka_kawalkow():
+        return tuple((z.p, z.other.p, litera(z), z.in_result) for z in kawalki)
+
+    dodaj_krok(RodzajKroku.START, f"Start zamiatania: {len(kolejka)} zdarzeń w kolejce.")
+
+    while kolejka:
+        z = heapq.heappop(kolejka)
+        x = z.p.x
+        if z.is_left:
+            i = 0
+            o = odcinek(z)
+            while i < len(status) and pred.porownaj_w_statusie(odcinek(status[i]), o, x) < 0:
+                i += 1
+            status.insert(i, z)
+            ustaw_flagi(z, status[i-1] if i > 0 else None)
+            ustaw_w_wyniku(z, operacja)
+            znalezione = sprawdz_po_wstawieniu(status, x, i)
+            kawalki.append(z)
+            dodaj_krok(RodzajKroku.ZDARZENIE,
+                       f"x={x:g}: wstawianie {litera(z)} {o} na pozycję {i} "
+                       f"(in_out={z.in_out}, inside={z.inside}).",
+                       x_miotly=x, status=migawka_statusu(), podswietlenie=(z.p,))
+        else:
+            i = status.index(z.other)
+            status.remove(z.other)
+            znalezione = sprawdz_po_usunieciu(status, x, i)
+            dodaj_krok(RodzajKroku.ZDARZENIE,
+                       f"x={x:g}: usuwanie {litera(z)} {odcinek(z.other)} z pozycji {i}.",
+                       x_miotly=x, status=migawka_statusu(), podswietlenie=(z.p,))
+
+        for p, z1, z2 in znalezione:
+            dodaj_krok(RodzajKroku.PRZECIECIE,
+                       f"x={x:g}: przecięcie {p} między {litera(z1)} a {litera(z2)}, "
+                       f"podział obu krawędzi.",
+                       x_miotly=x, status=migawka_statusu(), podswietlenie=(p,))
+            for zz in (z1, z2):
+                if p == zz.p or p == zz.other.p:
                     continue
-                new_right, new_left = event.split_at(ev, p)
-                heapq.heappush(event_queue, new_right)
-                heapq.heappush(event_queue, new_left)
+                nowe_prawe, nowe_lewe = ev.podziel(zz, p)
+                heapq.heappush(kolejka, nowe_prawe)
+                heapq.heappush(kolejka, nowe_lewe)
 
-    return pieces
+    ile_w_wyniku = sum(1 for z in kawalki if z.in_result)
+    dodaj_krok(RodzajKroku.KONIEC_PODZIALU,
+               f"Zakończenie podziału: {len(kawalki)} kawałków, w wyniku {ile_w_wyniku}.",
+               kawalki=migawka_kawalkow())
+    return kawalki
+
+
+def wynik_operacji(punkty_a, punkty_b, operacja, kroki=None):
+    """Cały algorytm: najpierw zamiatanie, potem składanie."""
+    kawalki = zamiatanie(punkty_a, punkty_b, operacja, kroki)
+    return skladanie(kawalki, kroki)
 
 
 if __name__ == "__main__":
-    points1 = [Point(0, 0), Point(1, 2), Point(2, 5), Point(2, 9), Point(0, 5)]
-    points2 = [Point(0.5, 1.5), Point(2, 1), Point(3, 6), Point(-1, 5)]
+    figura_a = [Point(0, 0), Point(1, 2), Point(2, 5), Point(2, 9), Point(0, 5)]
+    figura_b = [Point(0.5, 1.5), Point(2, 1), Point(3, 6), Point(-1, 5)]
 
-    for op in event.BooleanOperations:
-        pieces = subdivide(points1, points2, op)
-        marked = sum(1 for e in pieces if e.in_result)
-        print(f'{op.name:13s} kawałków: {len(pieces):3d}   oznaczonych: {marked:3d}')
+    pole_a = abs(pred.pole_ze_znakiem(figura_a))
+    pole_b = abs(pred.pole_ze_znakiem(figura_b))
+    print(f"|A| = {pole_a:.4f}   |B| = {pole_b:.4f}\n")
+
+    wyniki = {}
+    for operacja in ev.BooleanOperations:
+        kroki = []
+        wynik = wynik_operacji(figura_a, figura_b, operacja, kroki)
+        wyniki[operacja] = wynik
+        print(f"{operacja.name:13s} wielokątów: {len(wynik.polygons)}   "
+              f"pole: {wynik.area():8.4f}   kroków: {len(kroki)}")
+
+    suma = wyniki[ev.BooleanOperations.UNION].area()
+    czesc = wyniki[ev.BooleanOperations.INTERSECTION].area()
+    print(f"\n|A u B| + |A n B| = {suma + czesc:.6f}")
+    print(f"|A| + |B|         = {pole_a + pole_b:.6f}")

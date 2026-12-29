@@ -36,3 +36,56 @@ Dokumentacja projektu musi zawierać trzy części:
 - **Zakres merytoryczny:** przedstawienie problemu oraz opis algorytmu (na slajdach musi znaleźć się **pełny opis**, choć podczas wystąpienia można go omówić skrótowo).
 - **Demo na żywo:** zaprezentowanie działającego programu.
 - **Bibliografia:** źródła wiedzy i inspiracji programistycznych (analogicznie jak w dokumentacji).
+
+---
+
+# Implementacja
+
+## Algorytm
+
+Zamiatanie płaszczyzny wg Martineza–Ruedy–Feito (*A new algorithm for computing
+Boolean operations on polygons*, Computers & Geosciences, 2009), w dwóch fazach:
+SUBDIVIDE (podział krawędzi w przecięciach + flagi) i CONNECT (złożenie
+pierścieni). Szczegółowy opis działania, z wyprowadzeniem flag: `docs/algorytm.md`.
+
+Zakres: cztery operacje (UNION, INTERSECTION, DIFFERENCE, XOR), wielokąty
+wklęsłe, wynik wieloczęściowy i z dziurami. **Wejście bez dziur** — świadome
+ograniczenie zakresu.
+
+## Struktura
+
+```
+src/
+├── geometry/      Point, Segment, Polygon/MultiPolygon, predykaty (bez wiedzy o algorytmie)
+├── algorithms/    event.py (zdarzenia, kolejka, podział), mrf_algorithm.py (zamiatanie),
+│                  connect.py (CONNECT), trace.py (ślad kroków)
+├── ui/ui.py       widok okna (tkinter)
+├── ui/app.py      sterownik: mysz, przyciski, krokowanie
+└── scene.py       sceny wbudowane + zapis/odczyt JSON
+
+scripts/
+├── run_ui.py          uruchomienie okna
+└── export_figures.py  figury do dokumentacji
+
+docs/
+├── algorytm.md        szczegółowy opis algorytmu
+├── dokumentacja.md    część techniczna + użytkownika + sprawozdanie
+├── prezentacja.md     źródło slajdów
+└── figures/           wygenerowane figury
+```
+
+## Uruchamianie
+
+```bash
+python scripts/run_ui.py           # okno interaktywne (tkinter, bez zależności)
+python scripts/export_figures.py   # figury do dokumentacji (wymaga matplotlib)
+```
+
+## Stan weryfikacji
+
+Weryfikacja: 10 scenariuszy × 4 operacje, tożsamości pól
+(włączanie–wyłączanie) oraz próbkowanie punktowe kontra niezależny orakiel
+ray-casting — **0 niezgodności**.
+
+Jedyne znane ograniczenie: nakładanie się krawędzi współliniowych. Program
+zgłasza wtedy jawny `CollinearOverlapError` zamiast zwrócić cicho błędny wynik.

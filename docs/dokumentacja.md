@@ -100,139 +100,38 @@ zagnieżdżenia i orientacji na wejściu, co nie wnosi nic do istoty zadania.
 
 ## Algorytm
 
-Algorytm działa w dwóch fazach: SUBDIVIDE (zamiatanie i podział) oraz CONNECT
-(złożenie pierścieni). Cztery operacje różnią się wyłącznie regułą oznaczania
-krawędzi, więc cała geometria liczona jest raz.
+Operacja liczona jest w dwóch fazach. Pełny opis, z wyprowadzeniem flag i
+uzasadnieniem każdej struktury, jest w `docs/algorytm.md`; tutaj tylko pojęcia
+niezbędne do czytania kodu.
 
-### Zamiatanie: co się zmienia i kiedy
+**SUBDIVIDE (zamiatanie).** Pionowa miotła przesuwa się od lewej do prawej.
+Kolejka zdarzeń to kopiec po współrzędnych, a status to lista krawędzi aktualnie
+przecinanych przez miotłę, uporządkowana od dołu do góry. Kolejność w statusie
+liczona jest przy bieżącym położeniu miotły, bo krawędzie mijają się w punktach
+przecięć. Jeden odcinek reprezentują dwa zdarzenia spięte polem `other`, a odcinek
+jest wyprowadzany ze zdarzenia, więc podział to wyłącznie przepięcie `other`.
 
-Pionowa miotła przesuwa się od lewej do prawej. Zbiór krawędzi przecinanych
-przez miotłę, uporządkowany od dołu do góry, nazywamy **statusem**. Status
-zmienia się wyłącznie w trzech momentach:
+Wystarczy sprawdzać pary, które właśnie stały się sąsiednie: dwie przy wstawieniu
+lewego zdarzenia, jedną przy usunięciu prawego. Przyjęte przecięcie dzieli obie
+krawędzie i dokłada zdarzenia do kolejki.
 
-1. miotła dochodzi do lewego końca krawędzi — krawędź wchodzi do statusu,
-2. miotła dochodzi do prawego końca — krawędź wychodzi ze statusu,
-3. miotła dochodzi do przecięcia — dwie krawędzie zamieniają się kolejnością.
+**Flagi.** Przy wstawianiu lewego zdarzenia, z sąsiada bezpośrednio poniżej,
+liczone są dwie wartości: `in_out` (czy krawędź jest wyjściem z własnej figury)
+oraz `inside` (czy leży wewnątrz drugiej figury).
 
-Między tymi punktami status jest stały, więc algorytm zatrzymuje się tylko
-w nich. Te punkty to **zdarzenia**.
+**`in_result`.** Kawałek trafia do wyniku, gdy przynależność do wyniku różni się
+po jego dwóch stronach. Stąd suma bierze kawałki z `not inside`, przecięcie
+z `inside`, różnica z `not inside` dla subjecta i `inside` dla clipa, a xor
+wszystkie.
 
-Druga własność jest ważniejsza: dwie krawędzie mogą się przeciąć tylko wtedy,
-gdy w pewnym momencie sąsiadują w statusie. Dlatego przy każdej zmianie
-sprawdzane są wyłącznie nowo powstałe pary sąsiadów, a nie wszystkie pary
-krawędzi — stąd złożoność zależna od liczby przecięć, a nie od kwadratu liczby
-krawędzi.
+**CONNECT.** Z oznaczonych krawędzi powstaje słownik sąsiedztwa, po którym
+przechodzone są łańcuchy aż do domknięcia pierścienia. W położeniu ogólnym w
+wierzchołku zostaje jedna krawędź do wyboru; przy większej liczbie decyduje
+porządek kątowy. Pierścień jest dziurą, gdy obejmuje go nieparzysta liczba innych
+pierścieni. Wynikiem jest `MultiPolygon`.
 
-### Zdarzenia i struktury
-
-Jeden odcinek daje dwa zdarzenia — lewy i prawy koniec — spięte polem `other`.
-Para `(e, e.other)` opisuje krawędź kompletnie, więc odcinek jest wyprowadzany
-ze zdarzenia (`Segment(e.p, e.other.p)`), a nie przechowywany obok niego.
-Dzięki temu podział krawędzi polega wyłącznie na zmianie pola `other`
-i status widzi skrócony kawałek bez żadnej dodatkowej aktualizacji.
-
-**Kolejka zdarzeń** to kopiec minimum po `(x, y)`, do którego w trakcie biegu
-dochodzą nowo znalezione przecięcia. Remisy muszą być rozstrzygane
-deterministycznie, w kolejności: prawe przed lewym (krawędź musi wyjść
-ze statusu, zanim nowa wejdzie), potem kierunek odcinka (przy dwóch lewych
-zdarzeniach w punkcie podziału najpierw ten niżej), na końcu typ figury.
-
-**Status** to lista lewych zdarzeń sortowana przy bieżącym `x`. Porządek zależy
-od położenia miotły, bo krawędzie się mijają — dlatego nie można użyć struktury
-sortującej po stałym kluczu: klucz dezaktualizuje się w trakcie biegu i porządek
-cicho przestaje być prawdziwy.
-
-### Flagi `in_out` i `inside`
-
-Miotła przecinająca jeden wielokąt wchodzi do jego wnętrza i wychodzi z niego
-na zmianę, więc każda przecięta krawędź jest albo wejściem, albo wyjściem.
-
-* `in_out[e]` dotyczy **własnej** figury `e`: `True` znaczy, że `e` jest
-  wyjściem (pod spodem wnętrze, nad `e` już nie).
-* `inside[e]` dotyczy **drugiej** figury: `True` znaczy, że krawędź `e` leży
-  w jej wnętrzu.
-
-Obie opisują stan przy **lewym końcu** krawędzi. Dopóki krawędź nie jest
-podzielona, może być częściowo w środku i częściowo na zewnątrz — flaga opisuje
-początek, a po podziale każdy kawałek dostaje własną.
-
-Flagi wylicza się raz, przy wstawianiu lewego zdarzenia, z najbliższego zdarzenia
-poniżej (`prev`):
-
-* brak `prev`: `in_out = False`, `inside = False` — pod spodem nie ma nic, więc
-  jesteśmy na zewnątrz obu figur;
-* `prev` z tej samej figury: `in_out = not prev.in_out`, bo wejścia i wyjścia
-  własnej figury się alternują, oraz `inside = prev.inside`, bo druga figura się
-  nie zmieniła;
-* `prev` z drugiej figury: `inside = not prev.in_out`, bo wyjście z drugiej
-  figury oznacza, że nad nim jesteśmy na zewnątrz, oraz `in_out = prev.inside`,
-  bo jeśli sąsiad leży wewnątrz mojej figury, to ja jestem wyjściem.
-
-### Przecięcia i podział krawędzi
-
-Przy wstawieniu sprawdzane są pary `(i-1, i)` oraz `(i, i+1)`; przy usunięciu
-elementu z pozycji `i` — para `(i-1, i)` po usunięciu, bo ci dwaj właśnie stali
-się sąsiadami. Znalezione przecięcie `p` jest przyjmowane tylko, gdy leży na
-prawo od miotły lub na niej, dotyczy różnych figur i nie jest końcem odcinka.
-
-Podział odcinka `a_L -> a_R` w `p` daje kawałki `a_L -> p` i `p -> a_R`.
-Przepinane jest pole `other` w istniejących zdarzeniach i dokładane są dwa nowe;
-nowe zdarzenia przy `p` nie są swoją parą, bo `other` zawsze łączy końce jednego
-kawałka. Warunek „`p` nie jest końcem odcinka" daje przy okazji deduplikację:
-po podziale `other.p == p`, więc ponowne wykrycie nie dzieli drugi raz.
-
-Bez podziału status rozjeżdża się po pierwszym skrzyżowaniu: krawędzie, które
-się minęły, zostają w starej kolejności, bo miotła nigdy nie zatrzymała się
-w punkcie przecięcia, a przecięcia zależne od sąsiedztwa giną.
-
-### `in_result`: zasada dwóch stron
-
-Kawałek granicy należy do wyniku wtedy i tylko wtedy, gdy przynależność do
-wyniku różni się po jego dwóch stronach. Dla kawałka figury A o `inside = s`
-wartość `inB` jest po obu stronach taka sama (kawałek nie przecina B), a `inA`
-po jednej stronie `True`, po drugiej `False`; zostaje porównać `f(True, s)`
-z `f(False, s)` dla danej operacji `f`:
-
-| operacja | strona wewnętrzna A | strona zewnętrzna A | różne, gdy |
-|---|---|---|---|
-| UNION | `True` | `s` | `s = False` |
-| INTERSECTION | `s` | `False` | `s = True` |
-| DIFFERENCE | `not s` | `False` | `s = False` |
-| XOR | `not s` | `s` | zawsze |
-
-Dla kawałków B role się zamieniają; jedyna asymetria to DIFFERENCE, gdzie clip
-zostaje w wyniku, gdy `inside`. Stąd tabela końcowa:
-
-| operacja | kawałek SUBJECT | kawałek CLIP |
-|---|---|---|
-| UNION | `not inside` | `not inside` |
-| INTERSECTION | `inside` | `inside` |
-| DIFFERENCE | `not inside` | `inside` |
-| XOR | zawsze | zawsze |
-
-### CONNECT: od kawałków do pierścieni
-
-1. Z kawałków z `in_result` budowane jest sąsiedztwo
-   `wierzchołek -> lista sąsiadów`. Tu płaci się hashowalność `Point`: bez
-   równości i hasza po wartości dwa punkty o tych samych współrzędnych byłyby
-   różnymi kluczami.
-2. Łańcuchy przechodzone są od dowolnego wierzchołka z nieużytą krawędzią.
-   W wierzchołku wyniku schodzą się zwykle dokładnie dwie krawędzie, więc wybór
-   jest jednoznaczny; przy czterech (styk figur, XOR) rozstrzyga obrót zgodny
-   z ruchem wskazówek od kierunku powrotnego.
-3. Kierunek marszu bywa różny, więc orientację pierścienia ustala pole ze
-   znakiem dopiero po domknięciu; wszystkie pierścienie normalizowane są do CCW.
-4. Dziura to pierścień otoczony nieparzystą liczbą innych pierścieni
-   (głębokość zagnieżdżenia); przypisywana jest najmniejszemu pierścieniowi,
-   który ją zawiera.
-5. Wynikiem jest `MultiPolygon` — lista wielokątów, każdy z pierścieniem
-   zewnętrznym i listą dziur.
-
-### Ślad kroków
-
-Każdy krok obu faz dokłada obiekt `Krok` do śladu. Ślad niesie **pełny stan
-geometrii**, nie deltę, więc dowolny krok można wyrenderować niezależnie — to
-umożliwia krok w tył i auto-animację bez odtwarzania historii.
+**Ślad.** Obie fazy dokładają obiekty `Krok` z pełnym stanem geometrii, więc
+dowolny krok daje się narysować niezależnie — to obsługuje krok w tył i animację.
 
 ## Złożoność obliczeniowa
 
@@ -501,9 +400,21 @@ brak decyzji o oznaczeniu.
 
 # Bibliografia
 
+## Źródła wiedzy o algorytmie
+
 1. F. Martínez, A. Rueda, F. R. Feito, *A new algorithm for computing Boolean
    operations on polygons*, Computers & Geosciences, 2009.
-2. Dokumentacja matplotlib, rozdział *Event handling and picking* — obsługa
-   zdarzeń myszy i widgetów.
-3. J. O'Rourke, *Computational Geometry in C*, Cambridge University Press —
-   predykaty orientacji i testy zawierania punktu.
+   *(tom, zeszyt, strony i DOI uzupełnić z oryginalnej publikacji)*
+2. J. O'Rourke, *Computational Geometry in C*, Cambridge University Press —
+   predykaty orientacji, pole ze znakiem i test zawierania punktu.
+
+## Inspiracje programistyczne
+
+3. Własna implementacja algorytmu Bentleya-Ottmanna do wyznaczania przecięć
+   odcinków (ćwiczenie 4 z przedmiotu Algorytmy Geometryczne) — stąd struktura
+   miotły, kolejka zdarzeń na kopcu i porządek w statusie zależny od położenia
+   miotły. Niniejszy projekt rozszerza ją o pary zdarzeń spięte wskazaniem,
+   flagi wejścia/wyjścia i decyzję o przynależności do wyniku.
+4. Dokumentacja tkinter — obsługa zdarzeń myszy, `Canvas`, widgety.
+5. Dokumentacja matplotlib — rysowanie figur do tego dokumentu
+   (`scripts/export_figures.py`), używana wyłącznie do eksportu obrazów.

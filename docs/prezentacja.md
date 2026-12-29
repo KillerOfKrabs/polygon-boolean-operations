@@ -340,7 +340,14 @@ w nim zawartego oraz suma kształtu U z belką.
 
 # Bibliografia
 
+## Wiedza o algorytmie
+
 1. F. Martínez, A. Rueda, F. R. Feito, *A new algorithm for computing Boolean
    operations on polygons*, Computers & Geosciences, 2009.
 2. J. O'Rourke, *Computational Geometry in C*, Cambridge University Press.
-3. Dokumentacja tkinter — obsługa zdarzeń myszy i widgetów.
+
+## Inspiracje programistyczne
+
+3. Własna implementacja zamiatania Bentleya-Ottmanna z ćwiczenia 4
+   (przecięcia odcinków) — struktura miotły, kolejka zdarzeń, porządek w statusie.
+4. Dokumentacja tkinter — zdarzenia myszy, `Canvas`, widgety.
