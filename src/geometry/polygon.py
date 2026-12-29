@@ -1,11 +1,11 @@
-from point import Point
-from segment import Segment
-import predicates
+from geometry.point import Point
+from geometry.segment import Segment
+import geometry.predicates as predicates
 
 class Polygon:
     def __init__(self, vertices: list[Point]) -> None:
         vertices = self.check_geometry(vertices)
-        vertices = vertices.reverse() if predicates.signed_area(tuple(vertices)) == -1 else vertices
+        vertices = vertices[::-1] if predicates.signed_area(tuple(vertices)) <0 else vertices
         self.vertices = tuple(vertices)
         self.edges = tuple(self.create_edges(vertices))
         
@@ -34,4 +34,3 @@ class Polygon:
             new_segment = Segment(vertices[i], vertices[i-1])
             edges.append(new_segment)
         return edges
-    
