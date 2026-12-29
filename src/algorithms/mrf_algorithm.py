@@ -65,7 +65,6 @@ def set_in_result(
     le.other.in_result = le.in_result
 
 def build_events(points: list[Point], polygon_type: event.PolygonType) -> list[event.SweepEvent]:
-    """Tworzy parę zdarzeń dla każdej krawędzi pierścienia."""
     events = []
     for i in range(len(points)):
         a, b = points[i-1], points[i]
@@ -81,17 +80,6 @@ def subdivide(
     clip_points: list[Point],
     operation: event.BooleanOperations,
 ) -> list[event.SweepEvent]:
-    """Faza SUBDIVIDE.
-
-    Zwraca wszystkie LEWE zdarzenia po zamiataniu. Każde reprezentuje jeden
-    niekrzyżujący się kawałek i ma ustawione `in_out`, `inside` oraz `in_result`.
-    To jest wejście fazy CONNECT.
-
-    Zdarzenie, które zostało podzielone, zostaje w wyniku jako lewy kawałek —
-    `split_at` przepina jego `other`, więc `segment_of` zwraca już skrócony
-    odcinek. Prawy kawałek dochodzi jako osobny element, gdy miotła dojdzie
-    do punktu podziału.
-    """
     event_queue = (
         build_events(subject_points, event.PolygonType.SUBJECT)
         + build_events(clip_points, event.PolygonType.CLIP)
