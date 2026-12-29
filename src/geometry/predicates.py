@@ -27,14 +27,16 @@ def _status_y(s: Segment, at_x: float) -> float:
         return min(s.start.y, s.end.y)
     return s.y_at(at_x)
 
-def _compare_at_touch(s1: Segment, s2: Segment, at_x: float, at_y: float) -> int:
-    touch = Point(at_x, at_y)
-    orient = sign_of_vector_product(touch, _right_end(s1), _right_end(s2))
+def compare_direction(origin: Point, a: Point, b: Point) -> int:
+    orient = sign_of_vector_product(origin, a, b)
     if orient > 0:
         return -1
     if orient < 0:
         return 1
     return 0
+
+def _compare_at_touch(s1: Segment, s2: Segment, at_x: float, at_y: float) -> int:
+    return compare_direction(Point(at_x, at_y), _right_end(s1), _right_end(s2))
 
 def _right_end(s: Segment) -> Point:
     return s.end if s.start < s.end else s.start

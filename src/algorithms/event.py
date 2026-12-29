@@ -3,6 +3,7 @@ from dataclasses import dataclass
 import enum
 
 from geometry.point import Point
+import geometry.predicates as predicates
 
 class PolygonType(enum.Enum):
     SUBJECT = enum.auto()
@@ -14,6 +15,12 @@ class EdgeType(enum.Enum):
     SAME_TRANSITION = enum.auto()
     DIFFERENT_TRANSITION = enum.auto()
 
+class BooleanOperations(enum.Enum):
+    UNION = enum.auto()
+    INTERSECTION = enum.auto()
+    DIFFERENCE = enum.auto()
+    XOR = enum.auto()
+
 @dataclass(eq=False)
 class SweepEvent:
     p: Point
@@ -23,12 +30,17 @@ class SweepEvent:
     in_out: bool = False
     inside: bool = False
     edge_type: EdgeType = EdgeType.NORMAL
+    in_result: bool = False
 
     def __lt__(self, other: SweepEvent) -> bool:
         if self.p != other.p:
             return self.p < other.p
         if self.is_left != other.is_left:
             return not self.is_left
+        if self.is_left:
+            direction = predicates.compare_direction(self.p, self.other.p, other.other.p)
+            if direction != 0:
+                return direction < 0
         if self.polygon_type != other.polygon_type:
             return self.polygon_type == PolygonType.SUBJECT
         return False
@@ -49,4 +61,5 @@ def split_at(e_left: SweepEvent, p: Point) -> tuple[SweepEvent, SweepEvent]:
     new_left = SweepEvent(p, True, e_left.polygon_type, e_right, edge_type=e_right.edge_type)
     e_left.other = new_right
     e_right.other = new_left
+    new_right.in_result = e_left.in_result
     return new_right, new_left

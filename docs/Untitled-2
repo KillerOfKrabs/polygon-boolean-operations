@@ -1,0 +1,39 @@
+Projket/
+├── README.md
+├── .gitignore
+├── pyproject.toml              # zależności + konfiguracja pytest/ruff/mypy
+├── src/geoboolean/
+│   ├── geometry/
+│   │   ├── point.py            # Point/Vec2, arytmetyka
+│   │   ├── segment.py          # orientacja, przecięcie odcinków, współliniowość
+│   │   ├── polygon.py          # Polygon: orientacja, pole, holes, normalizacja
+│   │   └── predicates.py       # eps-porównania, klasyfikacja punktu względem wielokąta
+│   ├── algorithms/
+│   │   ├── base.py             # ABC/Protocol: run(a, b, op) -> Iterator[StepEvent]
+│   │   ├── greiner_hormann.py  # algorytm 1 (ogólny: wklęsłe + dziury)
+│   │   └── sutherland_hodgman.py # algorytm 2 (prosty, wymaga wypukłego clippera)
+│   ├── trace.py                # dataclasses StepEvent / StepKind / Trace
+│   ├── io/
+│   │   ├── parser.py           # wczytywanie wielokątów (JSON/WKT/tekst)
+│   │   └── samples.py          # wbudowane przykłady do demo
+│   ├── render/
+│   │   ├── figures.py          # eksport SVG/PDF/PNG — używany przez docs i testy
+│   │   └── animator.py         # odtwarzanie trace krok po kroku
+│   ├── app/
+│   │   ├── cli.py              # `python -m geoboolean ...`
+│   │   └── ui.py               # okno interakcyjne
+│   └── py.typed
+├── tests/
+│   ├── test_predicates.py
+│   ├── test_polygon.py
+│   ├── test_greiner_hormann.py
+│   ├── test_sutherland_hodgman.py
+│   ├── test_trace_contract.py      # oba algorytmy produkują zgodny kontrakt StepEvent
+│   ├── test_degenerate.py          # współliniowe, styk wierzchołków, dziury, pusty wynik
+│   ├── test_oracle_shapely.py      # porównanie z shapely/GEOS jako wyrocznią
+│   └── data/*.json                 # fixture'y
+├── docs/
+│   ├── dokumentacja.(tex|md)
+│   ├── prezentacja.(tex|md)
+│   └── figures/          # generowane z programu, NIE rysowane ręcznie
+└── examples/*.json         # scenariusze do demo na żywo
